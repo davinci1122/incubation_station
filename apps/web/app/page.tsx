@@ -34,6 +34,8 @@ function messageOf(e: unknown): string {
   return e instanceof Error ? e.message : "エラーが発生しました。";
 }
 
+const PENDING_ADD_KEY = "cabinet:pending-add";
+
 export default function HomePage() {
   const token = useSyncExternalStore(subscribeToken, getToken, () => null);
   const data = useSyncExternalStore(subscribe, getSnapshot, () => EMPTY);
@@ -53,7 +55,6 @@ export default function HomePage() {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [tagEditing, setTagEditing] = useState(false);
   const [tagDialog, setTagDialog] = useState<null | { id: string; name: string }>(null);
-  const shareHandled = useRef(false);
   const [selected, setSelected] = useState<Set<string> | null>(null);
   const [bulkDialog, setBulkDialog] = useState<null | "tags" | "collection" | "newCollection">(null);
   const [reordering, setReordering] = useState(false);
@@ -262,10 +263,8 @@ export default function HomePage() {
     [openItem],
   );
 
-  // 共有メニュー・ブックマークレット・ショートカットから渡されたURLを保存する（?add= / ?url= / ?text=）。
+  // 共有メニュー・ブックマークレット・ショートカットから渡されたURLを、いったん端末に控える（未ログインでも失わないように）。
   useEffect(() => {
-    if (!token || shareHandled.current) return;
-    shareHandled.current = true;
     const q = new URLSearchParams(window.location.search);
     const raw = [q.get("add"), q.get("url"), q.get("text")].filter(Boolean).join(" ");
     const found = /https?:\/\/[^\s]+/i.exec(raw);
@@ -273,7 +272,24 @@ export default function HomePage() {
     ["add", "url", "text", "title"].forEach((k) => q.delete(k));
     const rest = q.toString();
     window.history.replaceState(null, "", `${window.location.pathname}${rest ? `?${rest}` : ""}`);
-    addUrl(found[0]);
+    try {
+      window.localStorage.setItem(PENDING_ADD_KEY, found[0]);
+    } catch {
+      /* 保存できない環境では、そのまま進む */
+    }
+  }, []);
+
+  // ログインできたら、控えておいたURLを保存する。
+  useEffect(() => {
+    if (!token) return;
+    let pending: string | null = null;
+    try {
+      pending = window.localStorage.getItem(PENDING_ADD_KEY);
+      window.localStorage.removeItem(PENDING_ADD_KEY);
+    } catch {
+      pending = null;
+    }
+    if (pending) addUrl(pending);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token]);
 
