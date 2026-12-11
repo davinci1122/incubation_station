@@ -91,9 +91,13 @@ function itemsCreate_(db, user, p) {
   if (!item) {
     // 端末側で採番したIDを受け取ると、応答を待たずにカードを表示できる。
     var newId = clientId_(db, "items", p.id);
+    // ブラウザ（Chrome拡張）で読んだページ情報。GASから取得できないサイトでも、これで表示できる。
+    var image = str_(p.image_url, LIMITS.url, "画像URL").trim();
+    if (image !== "" && !/^https?:\/\/[^\s]+$/i.test(image)) image = "";
     item = db.insert("items", {
       id: newId || Utilities.getUuid(), user_id: user.id, original_url: original, normalized_url: normalized,
       url_hash: hash, title: str_(p.title, LIMITS.title, "タイトル"), domain: domainOf_(normalized),
+      description: str_(p.description, LIMITS.description, "説明"), image_url: image,
       content_type: "page", user_note: str_(p.user_note, LIMITS.note, "メモ"), is_favorite: "false",
       capture_status: "pending", created_at: now, updated_at: now
     });

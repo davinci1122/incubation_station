@@ -17,7 +17,7 @@ import { getToken, signOut, subscribeToken } from "@/lib/google";
 import { exportBookmarks, exportCsv, exportJson } from "@/lib/export";
 import {
   bulkItems, createCollection, createItem, deleteCollection, deleteItem, deleteTag, flush, getOutboxState, refetchItem, renameTag, reorderCollection,
-  resolveConflict, restoreItem, setItemTags, startOutbox, subscribeEvents, subscribeOutbox, toggleCollection, updateCollection, updateItem, type OutboxState,
+  resolveConflict, restoreItem, setItemTags, startOutbox, subscribeEvents, subscribeOutbox, toggleCollection, updateCollection, updateItem, type OutboxState, type PageHint,
 } from "@/lib/mutate";
 import { openTransition, routeTransition } from "@/lib/transition";
 import { HOME, readRoute, routeHref, type HomeRoute, type Route, type Sort } from "@/lib/route";
@@ -35,6 +35,20 @@ function messageOf(e: unknown): string {
 }
 
 const PENDING_ADD_KEY = "cabinet:pending-add";
+
+type PendingAdd = PageHint & { url: string };
+
+/** 控えたURLを読む。以前の形式（URLの文字列だけ）も読める。 */
+function readPendingAdd(raw: string | null): PendingAdd | null {
+  if (!raw) return null;
+  if (/^https?:\/\//i.test(raw)) return { url: raw };
+  try {
+    const v = JSON.parse(raw) as Partial<PendingAdd>;
+    return typeof v.url === "string" && /^https?:\/\//i.test(v.url) ? (v as PendingAdd) : null;
+  } catch {
+    return null;
+  }
+}
 
 export default function HomePage() {
   const token = useSyncExternalStore(subscribeToken, getToken, () => null);
@@ -238,7 +252,7 @@ export default function HomePage() {
     });
   }, []);
 
-  const addUrl = (input: string) => {
+  const addUrl = (input: string, hint?: PageHint) => {
     const normalized = normalizeUrl(input);
     if (!normalized) {
       setAddError("http または https で始まるURLを入力してください。");
@@ -247,7 +261,7 @@ export default function HomePage() {
     setAdding(false);
     setAddError("");
     setNotice("");
-    createItem(input, normalized, displayDomain(normalized) ?? "");
+    createItem(input, normalized, displayDomain(normalized) ?? "", hint);
   };
 
   useEffect(
@@ -263,17 +277,24 @@ export default function HomePage() {
     [openItem],
   );
 
-  // 共有メニュー・ブックマークレット・ショートカットから渡されたURLを、いったん端末に控える（未ログインでも失わないように）。
+  // 共有メニュー・ブックマークレット・ショートカット・Chrome拡張から渡されたURLを、いったん端末に控える（未ログインでも失わないように）。
+  // Chrome拡張は、ブラウザで読んだタイトル・画像・説明も hint_* で渡す（GASから取得できないサイトのため）。
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
     const raw = [q.get("add"), q.get("url"), q.get("text")].filter(Boolean).join(" ");
     const found = /https?:\/\/[^\s]+/i.exec(raw);
     if (!found) return;
-    ["add", "url", "text", "title"].forEach((k) => q.delete(k));
+    const pending: PendingAdd = {
+      url: found[0],
+      title: q.get("hint_title") ?? undefined,
+      image_url: q.get("hint_image") ?? undefined,
+      description: q.get("hint_desc") ?? undefined,
+    };
+    ["add", "url", "text", "title", "hint_title", "hint_image", "hint_desc"].forEach((k) => q.delete(k));
     const rest = q.toString();
     window.history.replaceState(null, "", `${window.location.pathname}${rest ? `?${rest}` : ""}`);
     try {
-      window.localStorage.setItem(PENDING_ADD_KEY, found[0]);
+      window.localStorage.setItem(PENDING_ADD_KEY, JSON.stringify(pending));
     } catch {
       /* 保存できない環境では、そのまま進む */
     }
@@ -282,14 +303,17 @@ export default function HomePage() {
   // ログインできたら、控えておいたURLを保存する。
   useEffect(() => {
     if (!token) return;
-    let pending: string | null = null;
+    let pending: PendingAdd | null = null;
     try {
-      pending = window.localStorage.getItem(PENDING_ADD_KEY);
+      pending = readPendingAdd(window.localStorage.getItem(PENDING_ADD_KEY));
       window.localStorage.removeItem(PENDING_ADD_KEY);
     } catch {
       pending = null;
     }
-    if (pending) addUrl(pending);
+    if (pending) {
+      const { url, ...hint } = pending;
+      addUrl(url, hint);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token]);
 

@@ -284,19 +284,28 @@ export function refetchItem(id: string): void {
   );
 }
 
+/** ブラウザ（Chrome拡張）で読んだページ情報。GASから取得できないサイトの代わりに使う。 */
+export type PageHint = { title?: string; image_url?: string; description?: string };
+
 /** URLを保存する。カードを先に表示し、登録とページ情報の取得は裏で行う。 */
-export function createItem(original: string, normalized: string, domain: string): string {
+export function createItem(original: string, normalized: string, domain: string, hint?: PageHint): string {
   const id = crypto.randomUUID();
   const t = now();
+  const title = (hint?.title ?? "").trim().slice(0, 500);
+  const image = /^https?:\/\/\S+$/i.test(hint?.image_url ?? "") ? (hint?.image_url ?? "").slice(0, 2000) : "";
+  const description = (hint?.description ?? "").trim().slice(0, 2000);
   upsert({
     items: [{
-      id, original_url: original, normalized_url: normalized, domain, title: "", content_type: "page",
+      id, original_url: original, normalized_url: normalized, domain, title, description, image_url: image, content_type: "page",
       capture_status: "pending", is_favorite: "false", created_at: t, updated_at: t, deleted_at: "", version: "1",
     }],
   });
   push(
-    { type: "item.create", action: "items.create", params: { id, original_url: original, normalized_url: normalized, recapture: false }, ref: id, label: "URL" },
-    { type: "item.meta", action: "items.fetchMeta", params: { id }, ref: id },
+    {
+      type: "item.create", action: "items.create", label: "URL", ref: id,
+      params: { id, original_url: original, normalized_url: normalized, recapture: false, title, description, image_url: image },
+    },
+    { type: "item.meta", action: "items.fetchMeta", params: { id, browser_meta: title !== "" }, ref: id },
   );
   return id;
 }
