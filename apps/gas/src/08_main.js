@@ -4,6 +4,7 @@ function database_() {
 
 /** 認証済みの利用者として1操作を実行する。書き込みはロックで直列化する。 */
 function run_(user, action, params) {
+  if (action === "session.create") return createSession_(user);
   if (READ_ACTIONS[action]) return handle_(database_(), user, action, params);
   if (action === "items.fetchMeta") return fetchMetaAction_(user, params || {});
   var lock = LockService.getScriptLock();

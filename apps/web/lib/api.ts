@@ -13,13 +13,32 @@ export class ApiError extends Error {
 
 type Envelope<T> = { ok: true; data: T } | { ok: false; error: { code: string; message: string; extra?: unknown } };
 
+/**
+ * Google のIDトークン（1時間で切れる）を、端末用のログイン情報（サーバーが発行し、使うたびに期限が延びる）に替える。
+ * 替えられなくても、そのまま Google のトークンで続ける。
+ */
+async function ensureSession(): Promise<void> {
+  const current = getToken();
+  if (!current || current.startsWith("s1.")) return;
+  try {
+    const data = await send<{ session_token: string }>("session.create", {});
+    setToken(data.session_token);
+  } catch {
+    // 次の呼び出しで取り直す
+  }
+}
+
 /** GAS のデータAPIを呼ぶ。トークンが切れていたら、取り直して1回だけ再送する。 */
 export async function call<T = unknown>(action: string, params: Record<string, unknown> = {}): Promise<T> {
+  await ensureSession();
   try {
     return await send<T>(action, params);
   } catch (e) {
     if (e instanceof ApiError && e.code === "UNAUTHENTICATED") {
-      if (await renewToken()) return send<T>(action, params);
+      if (await renewToken()) {
+        await ensureSession();
+        return send<T>(action, params);
+      }
       // 取り直せなければ、ログイン画面に戻す（送信待ちの列は端末に残る）。
       setToken(null);
     }
