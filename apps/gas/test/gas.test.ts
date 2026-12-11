@@ -228,6 +228,36 @@ test("doPost: トークンなしは拒否、正しいトークンで実行でき
   assert.equal(post({ id_token: "good", action: "sync.pull", params: {} }).data.tables.items.length, 1);
 });
 
+test("セッション: Google ログインの後に端末用の長いログイン情報を発行し、期限内は Google を使わずに通る", () => {
+  const env = ready();
+  const exp = String(Math.floor(Date.now() / 1000) + 3600);
+  env.tokens.set("good", { code: 200, body: { iss: "accounts.google.com", aud: "client-123", email: EMAIL, email_verified: "true", exp } });
+  const post = (body: unknown) => JSON.parse(env.ctx.doPost({ postData: { contents: JSON.stringify(body) } }).text);
+  const made = post({ id_token: "good", action: "session.create" });
+  assert.equal(made.ok, true);
+  const session = made.data.session_token as string;
+  assert.ok(session.startsWith("s1."));
+  assert.equal(post({ id_token: session, action: "sync.pull", params: {} }).ok, true);
+  assert.equal(env.fetchCount.n, 1); // 2回目以降は Google に問い合わせない
+  assert.equal(env.props.get("sess:" + env.ctx.sha256Hex_(session)) !== undefined, true);
+  assert.equal(post({ id_token: "s1.unknown", action: "ping" }).error.code, "UNAUTHENTICATED");
+});
+
+test("セッション: 期限切れは拒否し、使うと期限が延びる。許可外のメールになったら通らない", () => {
+  const env = ready();
+  const now = Math.floor(Date.now() / 1000);
+  const session = "s1.test-session";
+  const key = "sess:" + env.ctx.sha256Hex_(session);
+  env.props.set(key, JSON.stringify({ email: EMAIL, exp: now - 10, last: now - 100 }));
+  assert.equal(code(() => env.ctx.verifyIdToken_(session)), "UNAUTHENTICATED");
+  env.props.set(key, JSON.stringify({ email: EMAIL, exp: now + 3600, last: now - 2 * 86400 }));
+  assert.equal(env.ctx.verifyIdToken_(session).email, EMAIL);
+  const rec = JSON.parse(env.props.get(key) as string);
+  assert.ok(rec.exp > now + 50 * 86400, "期限が60日後まで延びる");
+  env.props.set(key, JSON.stringify({ email: "stranger@example.com", exp: now + 3600, last: now }));
+  assert.equal(code(() => env.ctx.verifyIdToken_(session)), "FORBIDDEN");
+});
+
 test("api: Apps Script API 経由では実行者のメールで判定する", () => {
   const env = ready();
   assert.equal(plain(env.ctx.api({ action: "ping" })).ok, true);

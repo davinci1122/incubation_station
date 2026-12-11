@@ -15,9 +15,41 @@ function userFromEmail_(email) {
   return { id: "u_" + sha256Hex_(actual).slice(0, 16), email: actual };
 }
 
+// 端末ごとのログイン情報（セッション）。Google ログインの後に発行し、使うたびに期限を延ばす。
+var SESSION_PREFIX = "s1.";
+var SESSION_DAYS = 60; // 最後に使ってから60日間はログインを求めない
+var SESSION_REFRESH_SEC = 86400; // 期限の延長は1日に1回まで（書き込みを減らす）
+
+function sessionKey_(token) {
+  return "sess:" + sha256Hex_(token);
+}
+
+function createSession_(user) {
+  var token = SESSION_PREFIX + Utilities.getUuid().replace(/-/g, "") + Utilities.getUuid().replace(/-/g, "");
+  var now = Math.floor(Date.now() / 1000);
+  var rec = { email: user.email, exp: now + SESSION_DAYS * 86400, last: now };
+  props_().setProperty(sessionKey_(token), JSON.stringify(rec));
+  return { session_token: token, expires_at: rec.exp };
+}
+
+function sessionUser_(token) {
+  var raw = props_().getProperty(sessionKey_(token));
+  if (!raw) throw err_("UNAUTHENTICATED", "ログインの有効期限が切れています。");
+  var rec = JSON.parse(raw);
+  var now = Math.floor(Date.now() / 1000);
+  if (Number(rec.exp) <= now) throw err_("UNAUTHENTICATED", "ログインの有効期限が切れています。");
+  if (now - Number(rec.last) >= SESSION_REFRESH_SEC) {
+    rec.last = now;
+    rec.exp = now + SESSION_DAYS * 86400;
+    props_().setProperty(sessionKey_(token), JSON.stringify(rec));
+  }
+  return userFromEmail_(rec.email);
+}
+
 function verifyIdToken_(idToken) {
   var token = String(idToken || "");
   if (token === "" || token.length > 4096) throw err_("UNAUTHENTICATED", "ログインが必要です。");
+  if (token.indexOf(SESSION_PREFIX) === 0) return sessionUser_(token);
   var clientId = String(props_().getProperty("OAUTH_CLIENT_ID") || "");
   if (clientId === "") throw err_("NOT_SETUP", "OAUTH_CLIENT_ID が未設定です。");
 
