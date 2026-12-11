@@ -209,7 +209,26 @@ function fetchPageMeta_(startUrl) {
   if (charset && !/^utf-?8$/i.test(charset)) {
     try { html = res.getContentText(charset); } catch (e2) { /* 既定の文字コードのまま使う */ }
   }
-  return { ok: true, page_url: url, http_status: String(code), meta: parseMeta_(html, url) };
+  var meta = parseMeta_(html, url);
+  // YouTube は、ボット向けのHTMLに動画のタイトルが入らず「YouTube」になることがある。公式の oEmbed で補う。
+  var oembed = youtubeOembed_(startUrl);
+  if (oembed && oembed.title) {
+    meta.title = squash_(oembed.title).slice(0, LIMITS.title);
+    if (meta.image_url === "" && oembed.thumbnail_url) meta.image_url = String(oembed.thumbnail_url).slice(0, LIMITS.url);
+  }
+  return { ok: true, page_url: url, http_status: String(code), meta: meta };
+}
+
+/** YouTube の動画なら、公式の oEmbed から動画のタイトルと画像を取る。対象外や失敗のときは null。 */
+function youtubeOembed_(url) {
+  if (!/(^|\.)(youtube\.com|youtu\.be)$/i.test(hostOf_(url))) return null;
+  try {
+    var res = UrlFetchApp.fetch("https://www.youtube.com/oembed?format=json&url=" + encodeURIComponent(url), { muteHttpExceptions: true });
+    if (res.getResponseCode() !== 200) return null;
+    return JSON.parse(res.getContentText());
+  } catch (e) {
+    return null;
+  }
 }
 
 /** items.fetchMeta: 取得はロックの外で行い、結果の書き込みだけロックする。 */
@@ -235,7 +254,8 @@ function fetchMetaAction_(user, p) {
       ["description", "image_url", "favicon_url", "published_at", "lang", "content_type", "excerpt"].forEach(function (k) {
         if (m[k] !== undefined && m[k] !== "" && !(k === "image_url" && isManualImage_(item.image_url))) patch[k] = m[k];
       });
-      if (m.title && item.title === "") patch.title = m.title;
+      // 手入力のタイトルは守る。ただし前回の取得で入った「YouTube」という汎用の名前は直す。
+      if (m.title && (item.title === "" || item.title === "YouTube")) patch.title = m.title;
     }
     var captures = db.table("captures").rows.filter(function (c) {
       return c.item_id === item.id && c.user_id === user.id && c.archive_status === "pending";
