@@ -354,18 +354,34 @@ test("items.fetchMeta: 取得結果を item・capture・job に反映する", ()
   assert.equal(res.item.latest_capture_id, all.tables.captures[0].id);
 });
 
-test("items.fetchMeta: YouTube はページが「YouTube」しか返さなくても、oEmbed で動画のタイトルを保存する", () => {
+test("items.fetchMeta: YouTube は oEmbed のタイトルと、黒帯のないサムネイルを保存する（ページの関係ない画像は使わない）", () => {
   const env = ready();
-  const watch = "https://www.youtube.com/watch?v=abc";
-  env.pages.set(watch, { code: 200, body: '<html><head><title>YouTube</title><meta property="og:title" content="YouTube"></head><body></body></html>' });
+  const watch = "https://www.youtube.com/watch?v=abcdefghijk";
+  env.pages.set(watch, { code: 200, body: '<html><head><title>YouTube</title><meta property="og:title" content="YouTube"><meta property="og:image" content="https://www.youtube.com/img/unrelated.png"></head><body></body></html>' });
   env.pages.set("https://www.youtube.com/oembed?format=json&url=" + encodeURIComponent(watch), {
-    code: 200, body: JSON.stringify({ title: "動画のタイトル", thumbnail_url: "https://i.ytimg.com/vi/abc/hq.jpg" }),
+    code: 200, body: JSON.stringify({ title: "動画のタイトル", thumbnail_url: "https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg" }),
   });
+  env.pages.set("https://i.ytimg.com/vi/abcdefghijk/maxresdefault.jpg", { code: 404 });
+  env.pages.set("https://i.ytimg.com/vi/abcdefghijk/hq720.jpg", { code: 200, headers: { "Content-Type": "image/jpeg" } });
   const { item } = env.call("items.create", { original_url: watch, normalized_url: watch });
   const res = env.call("items.fetchMeta", { id: item.id });
-  assert.equal(res.ok, true);
   assert.equal(res.item.title, "動画のタイトル");
-  assert.equal(res.item.image_url, "https://i.ytimg.com/vi/abc/hq.jpg");
+  assert.equal(res.item.image_url, "https://i.ytimg.com/vi/abcdefghijk/hq720.jpg");
+  assert.equal(res.item.content_type, "video");
+});
+
+test("items.fetchMeta: YouTube のページを取得できなくても、短縮URL・Shorts からタイトルとサムネイルを取る", () => {
+  const env = ready();
+  const short = "https://youtu.be/abcdefghijk";
+  env.pages.set(short, { code: 403 });
+  env.pages.set("https://www.youtube.com/oembed?format=json&url=" + encodeURIComponent(short), { code: 200, body: JSON.stringify({ title: "短縮URLの動画" }) });
+  const { item } = env.call("items.create", { original_url: short, normalized_url: short });
+  const res = env.call("items.fetchMeta", { id: item.id });
+  assert.equal(res.item.capture_status, "completed");
+  assert.equal(res.item.title, "短縮URLの動画");
+  assert.equal(res.item.image_url, "https://i.ytimg.com/vi/abcdefghijk/mqdefault.jpg");
+  assert.equal(env.ctx.youtubeId_("https://www.youtube.com/shorts/abcdefghijk?feature=share"), "abcdefghijk");
+  assert.equal(env.ctx.youtubeId_("https://www.youtube.com/@channel"), "");
 });
 
 test("items.fetchMeta: 手入力したタイトルは上書きしない。失敗は理由を記録し、再取得できる", () => {
