@@ -1337,7 +1337,7 @@ function parseMeta_(html, baseUrl) {
 }
 
 /** ページを取得してメタデータを返す。失敗時は error_code を返す（例外にしない）。 */
-function fetchPageMeta_(startUrl) {
+function fetchHtmlMeta_(startUrl) {
   var url = startUrl;
   var res = null;
   for (var hop = 0; hop <= META_LIMITS.redirects; hop++) {
@@ -1380,26 +1380,59 @@ function fetchPageMeta_(startUrl) {
   if (charset && !/^utf-?8$/i.test(charset)) {
     try { html = res.getContentText(charset); } catch (e2) { /* 既定の文字コードのまま使う */ }
   }
-  var meta = parseMeta_(html, url);
-  // YouTube は、ボット向けのHTMLに動画のタイトルが入らず「YouTube」になることがある。公式の oEmbed で補う。
-  var oembed = youtubeOembed_(startUrl);
-  if (oembed && oembed.title) {
-    meta.title = squash_(oembed.title).slice(0, LIMITS.title);
-    if (meta.image_url === "" && oembed.thumbnail_url) meta.image_url = String(oembed.thumbnail_url).slice(0, LIMITS.url);
-  }
-  return { ok: true, page_url: url, http_status: String(code), meta: meta };
+  return { ok: true, page_url: url, http_status: String(code), meta: parseMeta_(html, url) };
 }
 
-/** YouTube の動画なら、公式の oEmbed から動画のタイトルと画像を取る。対象外や失敗のときは null。 */
-function youtubeOembed_(url) {
-  if (!/(^|\.)(youtube\.com|youtu\.be)$/i.test(hostOf_(url))) return null;
+/** ページを取得してメタデータを返す。YouTube の動画は、タイトルとサムネイルを YouTube 公式の情報で置き換える。 */
+function fetchPageMeta_(startUrl) {
+  var result = fetchHtmlMeta_(startUrl);
+  var yt = youtubeMeta_(startUrl);
+  if (!yt) return result;
+  if (!result.ok) {
+    return { ok: true, page_url: startUrl, http_status: "", meta: { title: yt.title, image_url: yt.image_url, content_type: "video", favicon_url: "https://www.youtube.com/favicon.ico" } };
+  }
+  if (yt.title) result.meta.title = yt.title;
+  if (yt.image_url) result.meta.image_url = yt.image_url;
+  result.meta.content_type = "video";
+  return result;
+}
+
+/** YouTube の動画ID（11文字）。動画のURLでなければ空文字。 */
+function youtubeId_(url) {
+  var host = hostOf_(url).toLowerCase();
+  var m = null;
+  if (/(^|\.)youtu\.be$/.test(host)) m = /^https?:\/\/[^\/]+\/([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])/.exec(url);
+  else if (/(^|\.)youtube(-nocookie)?\.com$/.test(host)) {
+    m = /[?&]v=([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])/.exec(url) || /\/(?:shorts|embed|live|v)\/([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])/.exec(url);
+  }
+  return m ? m[1] : "";
+}
+
+/**
+ * YouTube の動画なら、タイトル（oEmbed）とサムネイルを返す。動画でなければ null。
+ * サムネイルは黒帯のない横長のものを、大きい順に探す（hqdefault は上下に黒帯が入るので使わない）。
+ */
+function youtubeMeta_(url) {
+  var id = youtubeId_(url);
+  if (id === "") return null;
+  var title = "";
   try {
     var res = UrlFetchApp.fetch("https://www.youtube.com/oembed?format=json&url=" + encodeURIComponent(url), { muteHttpExceptions: true });
-    if (res.getResponseCode() !== 200) return null;
-    return JSON.parse(res.getContentText());
+    if (res.getResponseCode() === 200) title = squash_(JSON.parse(res.getContentText()).title || "").slice(0, LIMITS.title);
   } catch (e) {
-    return null;
+    title = "";
   }
+  var image = "https://i.ytimg.com/vi/" + id + "/mqdefault.jpg";
+  var sizes = ["maxresdefault", "hq720"];
+  for (var i = 0; i < sizes.length; i++) {
+    var cand = "https://i.ytimg.com/vi/" + id + "/" + sizes[i] + ".jpg";
+    try {
+      if (UrlFetchApp.fetch(cand, { muteHttpExceptions: true }).getResponseCode() === 200) { image = cand; break; }
+    } catch (e2) {
+      // 次の候補へ
+    }
+  }
+  return { title: title, image_url: image };
 }
 
 /** items.fetchMeta: 取得はロックの外で行い、結果の書き込みだけロックする。 */
