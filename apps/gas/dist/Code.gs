@@ -399,9 +399,13 @@ function itemsCreate_(db, user, p) {
   if (!item) {
     // 端末側で採番したIDを受け取ると、応答を待たずにカードを表示できる。
     var newId = clientId_(db, "items", p.id);
+    // ブラウザ（Chrome拡張）で読んだページ情報。GASから取得できないサイトでも、これで表示できる。
+    var image = str_(p.image_url, LIMITS.url, "画像URL").trim();
+    if (image !== "" && !/^https?:\/\/[^\s]+$/i.test(image)) image = "";
     item = db.insert("items", {
       id: newId || Utilities.getUuid(), user_id: user.id, original_url: original, normalized_url: normalized,
       url_hash: hash, title: str_(p.title, LIMITS.title, "タイトル"), domain: domainOf_(normalized),
+      description: str_(p.description, LIMITS.description, "説明"), image_url: image,
       content_type: "page", user_note: str_(p.user_note, LIMITS.note, "メモ"), is_favorite: "false",
       capture_status: "pending", created_at: now, updated_at: now
     });
@@ -1446,7 +1450,9 @@ function fetchMetaAction_(user, p) {
     var db = database_();
     var item = ownLive_(db, user, "items", p.id);
     var now = now_();
-    var patch = { capture_status: result.ok ? "completed" : "failed", updated_at: now };
+    // ブラウザで読んだ情報（タイトル）が入っていれば、GASからの取得に失敗しても表示に困らないので完了扱いにする。
+    var browserOk = !result.ok && p.browser_meta === true && item.title !== "";
+    var patch = { capture_status: result.ok || browserOk ? "completed" : "failed", updated_at: now };
     if (!result.ok && result.error_code !== "SSRF_BLOCKED" && !item.image_url) {
       patch.image_url = screenshotUrl_(item.original_url);
     }

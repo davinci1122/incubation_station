@@ -384,6 +384,21 @@ test("items.fetchMeta: YouTube のページを取得できなくても、短縮U
   assert.equal(env.ctx.youtubeId_("https://www.youtube.com/@channel"), "");
 });
 
+test("items.fetchMeta: ボット対策で取得できなくても、ブラウザで読んだタイトル・画像・説明を使う", () => {
+  const env = ready();
+  env.pages.set("https://example.com/kid?utm_source=x", { code: 403 });
+  const { item } = env.call("items.create", {
+    ...url("kid"), title: "ページの名前", image_url: "https://img.example.com/og.jpg", description: "ブラウザで読んだ説明",
+  });
+  const res = env.call("items.fetchMeta", { id: item.id, browser_meta: true });
+  assert.deepEqual(
+    [res.ok, res.error_code, res.item.capture_status, res.item.title, res.item.image_url, res.item.description],
+    [false, "BLOCKED_ROBOTS", "completed", "ページの名前", "https://img.example.com/og.jpg", "ブラウザで読んだ説明"],
+  );
+  const bad = env.call("items.create", { ...url("bad"), image_url: "javascript:alert(1)" }).item;
+  assert.equal(bad.image_url, "");
+});
+
 test("items.fetchMeta: 手入力したタイトルは上書きしない。失敗は理由を記録し、再取得できる", () => {
   const env = ready();
   env.pages.set("https://example.com/a?utm_source=x", { code: 403 });

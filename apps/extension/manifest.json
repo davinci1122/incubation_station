@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "INTERNET CABINET 保存",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "今開いているページ、またはリンク先を INTERNET CABINET に保存します。",
   "icons": {
     "16": "icons/icon-16.png",
@@ -19,5 +19,9 @@
   "background": {
     "service_worker": "background.js"
   },
-  "permissions": ["activeTab", "contextMenus"]
+  "permissions": [
+    "activeTab",
+    "contextMenus",
+    "scripting"
+  ]
 }

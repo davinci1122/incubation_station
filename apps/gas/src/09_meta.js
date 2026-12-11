@@ -275,7 +275,9 @@ function fetchMetaAction_(user, p) {
     var db = database_();
     var item = ownLive_(db, user, "items", p.id);
     var now = now_();
-    var patch = { capture_status: result.ok ? "completed" : "failed", updated_at: now };
+    // ブラウザで読んだ情報（タイトル）が入っていれば、GASからの取得に失敗しても表示に困らないので完了扱いにする。
+    var browserOk = !result.ok && p.browser_meta === true && item.title !== "";
+    var patch = { capture_status: result.ok || browserOk ? "completed" : "failed", updated_at: now };
     if (!result.ok && result.error_code !== "SSRF_BLOCKED" && !item.image_url) {
       patch.image_url = screenshotUrl_(item.original_url);
     }
