@@ -72,3 +72,26 @@ async function send<T>(action: string, params: Record<string, unknown>): Promise
   }
   return body.data;
 }
+
+/** ログインなしで呼べる操作（共有リンクの閲覧）。 */
+export async function publicCall<T = unknown>(action: string, params: Record<string, unknown> = {}): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(GAS_URL, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify({ action, params }),
+      redirect: "follow",
+    });
+  } catch {
+    throw new ApiError("NETWORK", "通信できませんでした。接続を確認してください。");
+  }
+  let body: Envelope<T>;
+  try {
+    body = (await response.json()) as Envelope<T>;
+  } catch {
+    throw new ApiError("NETWORK", "サーバーから正しい応答がありませんでした。");
+  }
+  if (!body.ok) throw new ApiError(body.error.code, body.error.message, body.error.extra);
+  return body.data;
+}

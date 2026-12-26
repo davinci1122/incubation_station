@@ -5,12 +5,14 @@ import type { Row } from "@/lib/store";
 import { shortDate } from "./Card";
 import { AiCuration } from "./AiCuration";
 import { BulkAdd } from "./BulkAdd";
+import { ShareLinks } from "./ShareLinks";
 
 const H2 = "font-display text-2xl font-light tracking-tight";
 const BTN = "min-h-11 cursor-pointer rounded-[22px] border border-line bg-white/50 px-4 text-sm";
 
-export function SettingsView({ appUrl, trash, onRestore, onExport, onLogout }: {
+export function SettingsView({ appUrl, collections, trash, onRestore, onExport, onLogout }: {
   appUrl: string;
+  collections: { id: string; name: string }[];
   trash: Row[];
   onRestore: (id: string) => void;
   onExport: (kind: "json" | "csv" | "html") => void;
@@ -52,6 +54,8 @@ export function SettingsView({ appUrl, trash, onRestore, onExport, onLogout }: {
             </div>
           </dl>
         </div>
+
+        <ShareLinks appUrl={appUrl} collections={collections} />
 
         <BulkAdd />
 

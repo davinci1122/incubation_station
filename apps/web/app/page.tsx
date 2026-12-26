@@ -11,6 +11,7 @@ import { Login } from "@/components/Login";
 import { ConflictDialog } from "@/components/ConflictDialog";
 import { NameDialog } from "@/components/NameDialog";
 import { SettingsView } from "@/components/Settings";
+import { SharedView } from "@/components/SharedView";
 import { Orbs } from "@/components/Orbs";
 import { ApiError } from "@/lib/api";
 import { getToken, signOut, subscribeToken } from "@/lib/google";
@@ -50,7 +51,18 @@ function readPendingAdd(raw: string | null): PendingAdd | null {
   }
 }
 
+const noop = () => () => {};
+const readShare = () => new URLSearchParams(window.location.search).get("share") ?? "";
+
+/** ?share= のときは、ログインなしの共有ページを出す。それ以外は通常のアプリ。 */
 export default function HomePage() {
+  const share = useSyncExternalStore(noop, readShare, () => null);
+  if (share === null) return null;
+  if (share !== "") return <SharedView token={share} />;
+  return <CabinetApp />;
+}
+
+function CabinetApp() {
   const token = useSyncExternalStore(subscribeToken, getToken, () => null);
   const data = useSyncExternalStore(subscribe, getSnapshot, () => EMPTY);
   const outbox = useSyncExternalStore(subscribeOutbox, getOutboxState, () => IDLE);
@@ -429,6 +441,7 @@ export default function HomePage() {
           {route.view === "settings" && (
             <SettingsView
               appUrl={typeof window === "undefined" ? "" : `${window.location.origin}${window.location.pathname}`}
+              collections={collections.map((c) => ({ id: c.row.id ?? "", name: c.row.name ?? "" }))}
               trash={data.tables.items.filter((i) => i.deleted_at !== "" && i.url_hash).sort((a, b) => ((a.deleted_at ?? "") < (b.deleted_at ?? "") ? 1 : -1)).slice(0, 50)}
               onRestore={restoreItem}
               onExport={(kind) => {
