@@ -13,7 +13,7 @@ export function shortDate(iso: string): string {
   return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, "0")}.${String(d.getDate()).padStart(2, "0")}`;
 }
 
-export function Card({ item, tags, index = 0, selected, onOpen }: { item: Row; tags: string[]; index?: number; selected?: boolean; onOpen: () => void }) {
+export function Card({ item, tags, index = 0, selected, note, onOpen }: { item: Row; tags: string[]; index?: number; selected?: boolean; note?: string; onOpen: () => void }) {
   const [broken, setBroken] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const id = item.id ?? "";
@@ -80,6 +80,7 @@ export function Card({ item, tags, index = 0, selected, onOpen }: { item: Row; t
               ))}
             </p>
           )}
+          {note && <p className="whitespace-pre-wrap text-xs leading-relaxed text-ink-secondary">{note}</p>}
         </div>
       </button>
     </article>

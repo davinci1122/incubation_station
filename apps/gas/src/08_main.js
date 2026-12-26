@@ -38,6 +38,8 @@ function doPost(e) {
     } catch (parseError) {
       throw err_("INVALID", "リクエストの形式が正しくありません。");
     }
+    // 共有リンクの閲覧だけは、ログインなしで受け付ける。
+    if (req.action === "share.view") return shareView_(req.params && req.params.token);
     var user = verifyIdToken_(req.id_token);
     return run_(user, String(req.action || ""), req.params);
   });

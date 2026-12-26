@@ -258,6 +258,47 @@ test("セッション: 期限切れは拒否し、使うと期限が延びる。
   assert.equal(code(() => env.ctx.verifyIdToken_(session)), "FORBIDDEN");
 });
 
+test("共有リンク: すべて・コレクションのリンクを作り、ログインなしで閲覧でき、無効にできる", () => {
+  const env = ready();
+  const items = ["s1", "s2", "s3"].map((p) => env.call("items.create", { ...url(p), user_note: "メモ " + p }).item);
+  env.call("items.setTags", { id: items[0].id, tags: ["Architecture"] });
+  const col = env.call("collections.create", { name: "見せたいもの" }).collection;
+  env.call("collections.addItems", { collection_id: col.id, item_ids: [items[2].id, items[0].id] });
+  const post = (body: unknown) => JSON.parse(env.ctx.doPost({ postData: { contents: JSON.stringify(body) } }).text);
+
+  const all = env.call("share.create", { scope: "all" });
+  assert.match(all.token, /^sh_[0-9a-f]{40}$/);
+  assert.equal(env.call("share.create", { scope: "all" }).token, all.token, "同じ範囲は同じリンク");
+  const one = env.call("share.create", { scope: "collection", collection_id: col.id });
+  assert.notEqual(one.token, all.token);
+  assert.equal(env.call("share.list", {}).length, 2);
+
+  const viewAll = post({ action: "share.view", params: { token: all.token } });
+  assert.equal(viewAll.ok, true);
+  assert.equal(viewAll.data.items.length, 3);
+  const first = viewAll.data.items.find((i: any) => i.id === items[0].id);
+  assert.deepEqual(first.tags, ["Architecture"]);
+  assert.equal(first.user_note, "メモ s1");
+  assert.equal(first.user_id, undefined, "利用者の情報は返さない");
+
+  const viewOne = post({ action: "share.view", params: { token: one.token } });
+  assert.equal(viewOne.data.title, "見せたいもの");
+  assert.deepEqual(viewOne.data.items.map((i: any) => i.id), [items[2].id, items[0].id]);
+
+  env.call("items.delete", { id: items[2].id });
+  assert.equal(post({ action: "share.view", params: { token: one.token } }).data.items.length, 1, "削除したアイテムは出ない");
+
+  env.call("share.revoke", { token: one.token });
+  assert.equal(post({ action: "share.view", params: { token: one.token } }).error.code, "NOT_FOUND");
+  assert.equal(post({ action: "share.view", params: { token: "sh_" + "0".repeat(40) } }).error.code, "NOT_FOUND");
+  assert.equal(post({ action: "share.list" }).error.code, "UNAUTHENTICATED", "管理はログインが必要");
+
+  const again = env.call("share.create", { scope: "collection", collection_id: col.id });
+  env.call("collections.delete", { id: col.id });
+  assert.equal(post({ action: "share.view", params: { token: again.token } }).error.code, "NOT_FOUND", "削除したコレクションのリンクは無効");
+  assert.equal(code(() => env.call("share.create", { scope: "everything" })), "INVALID");
+});
+
 test("api: Apps Script API 経由では実行者のメールで判定する", () => {
   const env = ready();
   assert.equal(plain(env.ctx.api({ action: "ping" })).ok, true);

@@ -2,7 +2,7 @@
  * データAPIの本体。入口（doPost / api）で認証を済ませたあとに呼ばれる。
  * すべての読み書きは user.id の行に限定する。
  */
-var READ_ACTIONS = { "sync.pull": true, "ping": true, "ai.estimate": true };
+var READ_ACTIONS = { "sync.pull": true, "ping": true, "ai.estimate": true, "share.list": true };
 
 function handle_(db, user, action, params) {
   var p = params || {};
@@ -29,6 +29,9 @@ function handle_(db, user, action, params) {
     case "ai.curate": return aiSuggestBatch_(db, user, aiKeyOrThrow_(), p.exclude);
     case "ai.apply": return aiApply_(db, user, p.suggestions);
     case "items.setImage": return itemsSetImage_(db, user, p);
+    case "share.list": return shareList_(user);
+    case "share.create": return shareCreate_(db, user, p);
+    case "share.revoke": return shareRevoke_(user, p);
     default: throw err_("UNKNOWN_ACTION", "不明な操作です: " + action);
   }
 }
