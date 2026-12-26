@@ -299,6 +299,45 @@ test("共有リンク: すべて・コレクションのリンクを作り、ロ
   assert.equal(code(() => env.call("share.create", { scope: "everything" })), "INVALID");
 });
 
+test("複数の利用者: 管理者が追加した人だけ使え、データは利用者ごとに分かれ、外すと使えなくなる", () => {
+  const env = ready();
+  const FRIEND = "friend@example.com";
+  const as = (email: string) => (action: string, params?: unknown) =>
+    JSON.parse(JSON.stringify(env.ctx.run_(env.ctx.userFromEmail_(email), action, params)));
+  assert.equal(code(() => env.ctx.userFromEmail_(FRIEND)), "FORBIDDEN");
+  assert.equal(code(() => env.call("users.add", { email: "not-an-email" })), "INVALID");
+  const list = env.call("users.add", { email: " Friend@Example.com " });
+  assert.deepEqual(list.map((u: any) => [u.email, u.owner]), [[EMAIL, true], [FRIEND, false]]);
+
+  const friend = as(FRIEND);
+  assert.equal(code(() => friend("users.list")), "FORBIDDEN", "管理者以外は利用者を管理できない");
+  env.call("items.create", url("mine"));
+  const theirs = friend("items.create", url("mine")).item;
+  assert.equal(theirs.created !== false, true, "同じURLでも別の人なら別のアイテム");
+  friend("items.setTags", { id: theirs.id, tags: ["Friend"] });
+  assert.equal(env.call("sync.pull", { since: 0 }).tables.items.length, 1);
+  assert.equal(friend("sync.pull", { since: 0 }).tables.items.length, 1);
+  assert.equal((env.call("sync.pull", { since: 0 }).tables.tags ?? []).length, 0, "他の人のタグは見えない");
+  assert.equal(code(() => env.call("items.update", { id: theirs.id, expected_version: theirs.version, title: "x" })), "NOT_FOUND");
+
+  const link = friend("share.create", { scope: "all" });
+  const post = (body: unknown) => JSON.parse(env.ctx.doPost({ postData: { contents: JSON.stringify(body) } }).text);
+  assert.equal(post({ action: "share.view", params: { token: link.token } }).data.items.length, 1);
+
+  assert.equal(code(() => env.call("users.remove", { email: EMAIL })), "INVALID", "管理者自身は外せない");
+  env.call("users.remove", { email: FRIEND });
+  assert.equal(code(() => env.ctx.userFromEmail_(FRIEND)), "FORBIDDEN");
+  assert.equal(post({ action: "share.view", params: { token: link.token } }).error.code, "NOT_FOUND", "外した人の共有リンクは無効");
+});
+
+test("複数の利用者: ALLOWED_EMAIL はカンマや空白で区切って書ける", () => {
+  const env = ready();
+  env.props.set("ALLOWED_EMAIL", `${EMAIL}, a@example.com\nB@example.com,,`);
+  assert.equal(env.ctx.userFromEmail_("b@example.com").isOwner, false);
+  assert.equal(env.ctx.userFromEmail_(EMAIL).isOwner, true);
+  assert.equal(env.ctx.usersList_(env.ctx.userFromEmail_(EMAIL)).length, 3);
+});
+
 test("api: Apps Script API 経由では実行者のメールで判定する", () => {
   const env = ready();
   assert.equal(plain(env.ctx.api({ action: "ping" })).ok, true);

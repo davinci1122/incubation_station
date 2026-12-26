@@ -67,7 +67,12 @@ function shareView_(token) {
     for (var i = 0; i < list.length; i++) if (list[i].token === t) rec = list[i];
   }
   if (!rec) throw err_("NOT_FOUND", "この共有リンクは無効です。");
-  var user = userFromEmail_(rec.email);
+  var user;
+  try {
+    user = userFromEmail_(rec.email); // 外された利用者のリンクは無効
+  } catch (e) {
+    throw err_("NOT_FOUND", "この共有リンクは無効です。");
+  }
   if (user.id !== rec.user_id) throw err_("NOT_FOUND", "この共有リンクは無効です。");
   var db = database_();
   var live = function (r) { return r.user_id === user.id && r.deleted_at === ""; };

@@ -310,7 +310,7 @@ Db_.prototype.setMeta = function (key, value) {
  * データAPIの本体。入口（doPost / api）で認証を済ませたあとに呼ばれる。
  * すべての読み書きは user.id の行に限定する。
  */
-var READ_ACTIONS = { "sync.pull": true, "ping": true, "ai.estimate": true, "share.list": true };
+var READ_ACTIONS = { "sync.pull": true, "ping": true, "ai.estimate": true, "share.list": true, "users.list": true };
 
 function handle_(db, user, action, params) {
   var p = params || {};
@@ -338,6 +338,9 @@ function handle_(db, user, action, params) {
     case "ai.apply": return aiApply_(db, user, p.suggestions);
     case "items.setImage": return itemsSetImage_(db, user, p);
     case "share.list": return shareList_(user);
+    case "users.list": return usersList_(user);
+    case "users.add": return usersAdd_(user, p);
+    case "users.remove": return usersRemove_(user, p);
     case "share.create": return shareCreate_(db, user, p);
     case "share.revoke": return shareRevoke_(user, p);
     default: throw err_("UNKNOWN_ACTION", "不明な操作です: " + action);
@@ -800,20 +803,59 @@ function writeHeader_(sheet, columns, plainText) {
  * 認証。入口は2つ。
  * - doPost: ブラウザが Google ログインで得た ID トークンを本文に入れて送る。
  * - api:    Apps Script API 経由。Google が呼び出し元を認証済み。
- * どちらも、Script Properties の ALLOWED_EMAIL と一致する利用者だけを通す。
+ * どちらも、Script Properties の ALLOWED_EMAIL（カンマ区切りで複数可）に載っている利用者だけを通す。
+ * 先頭のメールが管理者で、利用者の追加・削除ができる。データは利用者ごとに分かれる（各行の user_id）。
  */
 function props_() {
   return PropertiesService.getScriptProperties();
 }
 
-function userFromEmail_(email) {
-  var allowed = String(props_().getProperty("ALLOWED_EMAIL") || "").trim().toLowerCase();
-  var actual = String(email || "").trim().toLowerCase();
-  if (allowed === "" || actual === "" || actual !== allowed) throw err_("FORBIDDEN", "許可されていないアカウントです。");
-  return { id: "u_" + sha256Hex_(actual).slice(0, 16), email: actual };
+function allowedEmails_() {
+  return String(props_().getProperty("ALLOWED_EMAIL") || "")
+    .split(/[\s,]+/)
+    .map(function (e) { return e.trim().toLowerCase(); })
+    .filter(function (e, i, all) { return e !== "" && all.indexOf(e) === i; });
 }
 
-// 端末ごとのログイン情報（セッション）。Google ログインの後に発行し、使うたびに期限を延ばす。
+function userFromEmail_(email) {
+  var allowed = allowedEmails_();
+  var actual = String(email || "").trim().toLowerCase();
+  if (actual === "" || allowed.indexOf(actual) < 0) throw err_("FORBIDDEN", "許可されていないアカウントです。");
+  return { id: "u_" + sha256Hex_(actual).slice(0, 16), email: actual, isOwner: allowed[0] === actual };
+}
+
+function ownerOnly_(user) {
+  if (!user.isOwner) throw err_("FORBIDDEN", "この操作は管理者だけができます。");
+}
+
+/** users.list: 利用者の一覧（管理者だけ）。 */
+function usersList_(user) {
+  ownerOnly_(user);
+  return allowedEmails_().map(function (e, i) { return { email: e, owner: i === 0 }; });
+}
+
+/** users.add: 利用者を追加する（管理者だけ）。 */
+function usersAdd_(user, p) {
+  ownerOnly_(user);
+  var email = String(p.email || "").trim().toLowerCase();
+  if (!/^[^\s@,]+@[^\s@,]+\.[^\s@,]+$/.test(email)) throw err_("INVALID", "メールアドレスの形が正しくありません。");
+  var list = allowedEmails_();
+  if (list.indexOf(email) < 0) list.push(email);
+  props_().setProperty("ALLOWED_EMAIL", list.join(","));
+  return usersList_(user);
+}
+
+/** users.remove: 利用者を外す（管理者だけ）。その人のデータはシートに残るが、ログインも共有リンクも使えなくなる。 */
+function usersRemove_(user, p) {
+  ownerOnly_(user);
+  var email = String(p.email || "").trim().toLowerCase();
+  if (email === user.email) throw err_("INVALID", "管理者自身は外せません。");
+  var list = allowedEmails_();
+  if (list.indexOf(email) < 0) throw err_("NOT_FOUND", "その利用者はいません。");
+  props_().setProperty("ALLOWED_EMAIL", list.filter(function (e) { return e !== email; }).join(","));
+  return usersList_(user);
+}
+
 var SESSION_PREFIX = "s1.";
 var SESSION_DAYS = 60; // 最後に使ってから60日間はログインを求めない
 var SESSION_REFRESH_SEC = 86400; // 期限の延長は1日に1回まで（書き込みを減らす）
@@ -2010,7 +2052,12 @@ function shareView_(token) {
     for (var i = 0; i < list.length; i++) if (list[i].token === t) rec = list[i];
   }
   if (!rec) throw err_("NOT_FOUND", "この共有リンクは無効です。");
-  var user = userFromEmail_(rec.email);
+  var user;
+  try {
+    user = userFromEmail_(rec.email); // 外された利用者のリンクは無効
+  } catch (e) {
+    throw err_("NOT_FOUND", "この共有リンクは無効です。");
+  }
   if (user.id !== rec.user_id) throw err_("NOT_FOUND", "この共有リンクは無効です。");
   var db = database_();
   var live = function (r) { return r.user_id === user.id && r.deleted_at === ""; };
