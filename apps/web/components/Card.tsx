@@ -27,7 +27,8 @@ export function Card({ item, tags, index = 0, selected, onOpen }: { item: Row; t
         <div
           data-media={id}
           className="relative overflow-hidden rounded-[14px] bg-surface"
-          style={image ? { minHeight: 120 } : { height: heightFor(id) }}
+          // 画像の読み込み中だけ枠の高さを確保し、読み込んだら画像の高さに合わせる（横長の画像の下に背景が見えないように）。
+          style={image ? (loaded ? undefined : { aspectRatio: "16 / 10" }) : { height: heightFor(id) }}
         >
           <Orbs seed={id} count={image ? 3 : 4} />
           {image ? (
