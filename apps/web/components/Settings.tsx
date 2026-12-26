@@ -5,6 +5,7 @@ import type { Row } from "@/lib/store";
 import { shortDate } from "./Card";
 import { AiCuration } from "./AiCuration";
 import { BulkAdd } from "./BulkAdd";
+import { Members } from "./Members";
 import { ShareLinks } from "./ShareLinks";
 
 const H2 = "font-display text-2xl font-light tracking-tight";
@@ -56,6 +57,8 @@ export function SettingsView({ appUrl, collections, trash, onRestore, onExport, 
         </div>
 
         <ShareLinks appUrl={appUrl} collections={collections} />
+
+        <Members />
 
         <BulkAdd />
 
